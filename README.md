@@ -1,4 +1,4 @@
-# AnyPy3dmol
+# AnyPy3Dmol
 
 **AnyWidget-compatible Python wrapper around [3Dmol.js](https://github.com/3dmol/3Dmol.js).**  
 Works seamlessly in **JupyterLab**, **VS Code Notebooks**, **Marimo**, and **Google Colab**.
@@ -13,7 +13,7 @@ Works seamlessly in **JupyterLab**, **VS Code Notebooks**, **Marimo**, and **Goo
 ## Installation
 
 ```bash
-pip install git+https://github.com/ajasja/AnyPy3dmol.git
+pip install git+https://github.com/ajasja/anypy3dmol.git
 ```
 
 For local development with `uv`:
