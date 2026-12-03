@@ -127,7 +127,7 @@ In another cell:
 widget.value["selected_residues"]
 ```
 
-See [examples/demo_marimo.py](examples/demo_marimo.py) for a complete interactive Marimo demo and [examples/demo_jupyter.ipynb](examples/demo_jupyter.ipynb) for a Jupyter / VS Code notebook walkthrough.
+See [examples/demo_marimo.py](examples/demo_marimo.py) for a complete interactive Marimo demo and [examples/demo_jupyter.ipynb](examples/demo_jupyter.ipynb) for a Jupyter / VS Code notebook walkthrough, or [examples/demo_googlecolab.ipynb](examples/demo_googlecolab.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ajasja/anypy3dmol/blob/main/examples/demo_googlecolab.ipynb) for Google Colab.
 
 ## Offline Mode
 
