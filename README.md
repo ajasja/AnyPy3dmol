@@ -3,6 +3,8 @@
 **AnyWidget-compatible Python wrapper around [3Dmol.js](https://github.com/3dmol/3Dmol.js).**  
 Works seamlessly in **JupyterLab**, **VS Code Notebooks**, **Marimo**, and **Google Colab**.
 
+![Interactive residue selection demo](assets/select_animation.gif)
+
 ## Key Features
 
 - **Incremental, non-destructive updates:** Adding, updating, hiding, or removing representations, surfaces, models, labels, or shapes never rebuilds the viewer and **always preserves your camera orientation**.

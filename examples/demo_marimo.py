@@ -24,7 +24,7 @@ def _(Viewer, mo):
     # without rebuilding the viewer or resetting your camera angle.
     viewer = Viewer(
         height=520,
-        background_color="#0f172a",
+        background_color="white",
         selection_mode="toggle",
         selection_labels=False,
     )
