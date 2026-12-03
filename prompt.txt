@@ -1,0 +1,7 @@
+Implement an anywidget python compatible wraper around the 3dmol.js library (https://github.com/3dmol/3Dmol.js).  Instructions for anywidget can be found here: https://github.com/manzt/anywidget/
+
+ The wrapper should have a pythonic interface for adding and removing representations. The whole object shoudl not be rebuilt upon update and camera orientations etc should be preserved. 
+
+It should also have the ability to pass clicks on residues/atoms back to python. In particular it needs to be able to have a list of selected residues that get updated on the python side, when the user clicks on residues in the viewer.
+
+Make a plan first. Ask if anything is unclear.
