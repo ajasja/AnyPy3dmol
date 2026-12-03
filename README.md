@@ -13,7 +13,7 @@ Works seamlessly in **JupyterLab**, **VS Code Notebooks**, **Marimo**, and **Goo
 ## Installation
 
 ```bash
-pip install anypy3dmol
+pip install git+https://github.com/ajasja/AnyPy3dmol.git
 ```
 
 For local development with `uv`:
