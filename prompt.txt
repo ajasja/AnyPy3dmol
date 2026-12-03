@@ -5,3 +5,9 @@ Implement an anywidget python compatible wraper around the 3dmol.js library (htt
 It should also have the ability to pass clicks on residues/atoms back to python. In particular it needs to be able to have a list of selected residues that get updated on the python side, when the user clicks on residues in the viewer.
 
 Make a plan first. Ask if anything is unclear.
+
+
+
+Update the selection syntax, so that selections also accept a pymol selection string, for example `resi 3 or name CYS+HIS`.  The full set is given here: https://pymolwiki.org/Selection_Algebra
+
+For now implement Generic, Named selections, Logical, Identifiers, Chemical classes and Style.  Ask if anything is unclear.

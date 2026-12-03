@@ -28,16 +28,43 @@ uv pip install -e ".[dev]"
 from anypy3dmol import Selection, Viewer
 
 viewer = Viewer(height=500, background_color="white")
-model = viewer.add_pdb("1CRN", format="pdb")
+model = viewer.add_pdb("1ATP", format="pdb")
 
-# Add representations and keep handles
-cartoon = viewer.add_representation("cartoon", color="spectrum")
-active_site = viewer.add_stick(
-    selection=Selection.chain("A") & Selection.resi([4, 16, 26, 32]),
+# Add representations using PyMOL selection strings, dicts, or Selection builders
+cartoon = viewer.add_representation("cartoon", "polymer.protein", color="spectrum")
+sticks_rep = viewer.add_stick(
+    selection="resname cys",
     colorscheme="yellowCarbon",
+    name="cys",
 )
 
 viewer
+```
+
+## PyMOL Selection Syntax
+
+Any `selection` argument accepts [PyMOL Selection Algebra](https://pymolwiki.org/Selection_Algebra) strings (as well as 3Dmol dicts, `Selection` builders, `ResidueInfo`, or lists of residues):
+
+- **Generic:** `all`, `*`, `none`, `enabled`
+- **Named selections (snapshot):** `sele` (auto-bound to clicked `viewer.selected_residues`), `%name`, `?name` (empty if undefined), loaded model names, and custom selections via `viewer.select("pocket", "chain A and resi 10-20")`
+- **Logical:** `not`/`!`, `and`/`&`, `or`/`|`, implicit `or` (`S1 S2`), parentheses `(...)`, `first`, `last`
+- **Identifiers & Selection Macros:** `model`/`m.`, `chain`/`c.`, `segi`/`s.`, `resn`/`r.`, `resi`/`i.` (with `+` lists, ranges `10-20`, `-20`, `20-`, negative `\-5`, insertion codes `10A`), `name`/`n.`, `alt`, `index`/`idx.`, `id`, `rank`, `pepseq`/`ps.`, `label "..."`, plus slash macros (`///A/10-20/CA`, `156/CA`, `/1crn//A/4+16/SG`)
+- **Chemical classes:** `organic`/`org.`, `inorganic`/`ino.`, `solvent`/`sol.`, `polymer`/`pol.`, `polymer.protein`, `polymer.nucleic`, `guide`, `hetatm`, `hydrogens`/`h.`, `backbone`/`bb.`, `sidechain`/`sc.`, `metals`, `donors`/`don.`, `acceptors`/`acc.`
+- **Style:** `visible`/`v.`, `rep cartoon`, `color blue`, `cartoon_color cyan`, `ribbon_color red`
+
+```python
+# PyMOL string examples
+viewer.add_cartoon("polymer.protein and chain A", color="spectrum")
+viewer.add_stick("resi 3 or resn CYS+HIS and sidechain", colorscheme="orangeCarbon")
+viewer.add_sphere("metals or inorganic", scale=0.6)
+viewer.add_stick("///A/4+16/SG", color="yellow")
+
+# Define a named selection (resolved as a snapshot when referenced)
+viewer.select("disulfides", "resn CYS and sidechain")
+viewer.add_stick("%disulfides", color="gold")
+
+# Style whatever residues the user currently clicked in the viewer (`sele`)
+viewer.add_stick("sele", color="magenta")
 ```
 
 In a subsequent cell — **without resetting the camera or rebuilding models**:

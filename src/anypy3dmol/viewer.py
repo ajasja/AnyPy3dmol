@@ -18,7 +18,7 @@ from .models import (
     ResidueInfo,
     ShapeHandle,
 )
-from .selections import make_residue_key, normalize_selection
+from .selections import make_residue_key, normalize_selection, resolve_selection_spec
 
 _STATIC_DIR = Path(__file__).parent / "static"
 _BUNDLED_3DMOL_PATH = _STATIC_DIR / "vendor" / "3Dmol-min.js"
@@ -177,6 +177,7 @@ class Viewer(anywidget.AnyWidget):
         self._atom_click_callbacks: list[Callable[[AtomInfo], None]] = []
         self._residue_click_callbacks: list[Callable[[ResidueInfo], None]] = []
         self._selection_change_callbacks: list[Callable[[list[ResidueInfo]], None]] = []
+        self._named_selections: dict[str, dict[str, Any]] = {}
 
         three_dmol_source = ""
         if three_dmol_path is not None:
@@ -248,6 +249,70 @@ class Viewer(anywidget.AnyWidget):
             if spec["id"] == target:
                 return spec
         return None
+
+    def _model_name_map(self) -> dict[str, str]:
+        mapping: dict[str, str] = {}
+        for spec in self._models:
+            mapping[spec["id"]] = spec["id"]
+            mapping[spec["name"]] = spec["id"]
+        return mapping
+
+    def _normalize_selection(
+        self,
+        selection: Any = None,
+        *,
+        model: str | int | ModelHandle | None = None,
+    ) -> dict[str, Any]:
+        """Normalize a selection (including PyMOL strings) and snapshot-resolve named references."""
+        raw = normalize_selection(selection, model=model)
+        return resolve_selection_spec(
+            raw,
+            named_selections=self._named_selections,
+            model_name_to_id=self._model_name_map(),
+            selected_residues=self.selected_residues,
+            strict=True,
+        )
+
+    # ------------------------------------------------------------------
+    # Named selections (PyMOL `select name, expr` with snapshot semantics)
+    # ------------------------------------------------------------------
+    @property
+    def named_selections(self) -> dict[str, dict[str, Any]]:
+        """Copy of currently defined custom named selections."""
+        return {k: dict(v) for k, v in self._named_selections.items()}
+
+    def select(
+        self,
+        name: str,
+        selection: Any,
+        *,
+        model: str | int | ModelHandle | None = None,
+    ) -> dict[str, Any]:
+        """Define or overwrite a named selection (resolved as a snapshot at call time).
+
+        Once defined, ``name`` can be referenced in PyMOL selection strings via
+        ``name``, ``%name``, or ``?name``.
+
+        Notes
+        -----
+        The built-in name ``"sele"`` automatically resolves to the snapshot of
+        :attr:`selected_residues` unless explicitly overridden via ``select("sele", ...)``.
+        """
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("Named selection name must be non-empty.")
+        resolved = self._normalize_selection(selection, model=model)
+        self._named_selections[clean_name] = resolved
+        return dict(resolved)
+
+    define_selection = select
+
+    def delete_selection(self, name: str) -> bool:
+        """Delete a previously defined named selection."""
+        if name in self._named_selections:
+            del self._named_selections[name]
+            return True
+        return False
 
     # ------------------------------------------------------------------
     # Model management
@@ -493,7 +558,7 @@ class Viewer(anywidget.AnyWidget):
         elif isinstance(model, int):
             resolved_model_id = model
 
-        norm_sel = normalize_selection(selection, model=resolved_model_id)
+        norm_sel = self._normalize_selection(selection, model=resolved_model_id)
         merged_style = dict(style) if style else {}
         if style_kwargs:
             for k, v in style_kwargs.items():
@@ -522,7 +587,7 @@ class Viewer(anywidget.AnyWidget):
                     f"Expected one of: {', '.join(sorted(_SURFACE_TYPES.values()))}."
                 )
             norm_all_sel = (
-                normalize_selection(all_selection, model=resolved_model_id)
+                self._normalize_selection(all_selection, model=resolved_model_id)
                 if all_selection is not None
                 else None
             )
@@ -613,7 +678,7 @@ class Viewer(anywidget.AnyWidget):
                 updated["model_id"] = model
 
         if selection is not ...:
-            updated["selection"] = normalize_selection(selection, model=updated["model_id"])
+            updated["selection"] = self._normalize_selection(selection, model=updated["model_id"])
         elif model is not ...:
             sel_copy = dict(updated["selection"])
             if updated["model_id"] is None:
@@ -633,7 +698,7 @@ class Viewer(anywidget.AnyWidget):
 
         if all_selection is not ...:
             updated["all_selection"] = (
-                normalize_selection(all_selection, model=updated["model_id"])
+                self._normalize_selection(all_selection, model=updated["model_id"])
                 if all_selection is not None
                 else None
             )
@@ -732,7 +797,7 @@ class Viewer(anywidget.AnyWidget):
             opts["position"] = dict(position)
 
         norm_sel = (
-            normalize_selection(selection, model=model)
+            self._normalize_selection(selection, model=model)
             if selection is not None or model is not None
             else None
         )
@@ -901,7 +966,7 @@ class Viewer(anywidget.AnyWidget):
         duration: int = 0,
     ) -> None:
         """Zoom camera to fit ``selection`` (or entire scene if omitted)."""
-        sel = normalize_selection(selection, model=model)
+        sel = self._normalize_selection(selection, model=model)
         self.send({"type": "camera", "action": "zoomTo", "selection": sel, "duration": int(duration)})
 
     def center(
@@ -912,7 +977,7 @@ class Viewer(anywidget.AnyWidget):
         duration: int = 0,
     ) -> None:
         """Center camera on ``selection`` without changing zoom."""
-        sel = normalize_selection(selection, model=model)
+        sel = self._normalize_selection(selection, model=model)
         self.send({"type": "camera", "action": "center", "selection": sel, "duration": int(duration)})
 
     def zoom(self, factor: float = 1.2, *, duration: int = 0) -> None:
@@ -1172,7 +1237,7 @@ class Viewer(anywidget.AnyWidget):
             # 1-argument py3Dmol shorthand: viewer.setStyle({'cartoon': {...}})
             style = sel
             sel = {}
-        norm_sel = normalize_selection(sel)
+        norm_sel = self._normalize_selection(sel)
         if not norm_sel:
             # Keep non-style representations (surfaces) intact!
             self._representations = [

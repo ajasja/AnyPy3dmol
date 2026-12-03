@@ -6,7 +6,7 @@ Run with:
 
 import marimo
 
-__generated_with = "0.10.0"
+__generated_with = "0.26.0"
 app = marimo.App(width="medium")
 
 
@@ -15,7 +15,7 @@ def _():
     import marimo as mo
     from anypy3dmol import Selection, Viewer
 
-    return Selection, Viewer, mo
+    return Viewer, mo
 
 
 @app.cell
@@ -26,25 +26,25 @@ def _(Viewer, mo):
         height=520,
         background_color="#0f172a",
         selection_mode="toggle",
-        selection_labels=True,
+        selection_labels=False,
     )
     viewer.add_pdb("1ATP", format="pdb")
     cartoon_rep = viewer.add_cartoon(color="spectrum", name="cartoon")
     sticks_rep = viewer.add_stick(
-        selection={"resi": [4, 16, 26, 32]},
+        selection="resname cys",
         colorscheme="yellowCarbon",
-        name="disulfides",
+        name="cys",
     )
 
     # Wrap with mo.ui.anywidget so downstream cells react automatically to clicks!
     viewer_ui = mo.ui.anywidget(viewer)
-    return cartoon_rep, viewer, sticks_rep, viewer_ui
+    return cartoon_rep, sticks_rep, viewer, viewer_ui
 
 
 @app.cell
 def _(mo):
     show_cartoon = mo.ui.checkbox(value=True, label="Show cartoon")
-    show_sticks = mo.ui.checkbox(value=True, label="Show disulfide sticks")
+    show_sticks = mo.ui.checkbox(value=True, label="Show cys")
     show_surface = mo.ui.checkbox(value=False, label="Show translucent VDW surface")
     color_scheme = mo.ui.dropdown(
         options=["spectrum", "white", "cyan", "chain", "ssJmol"],
@@ -56,7 +56,15 @@ def _(mo):
 
 
 @app.cell
-def _(cartoon_rep, color_scheme, viewer, show_cartoon, show_sticks, show_surface, sticks_rep):
+def _(
+    cartoon_rep,
+    color_scheme,
+    show_cartoon,
+    show_sticks,
+    show_surface,
+    sticks_rep,
+    viewer,
+):
     # Incremental updates: rotate the camera first, then toggle controls above!
     # The camera orientation is preserved across every change.
     cartoon_rep.visible = show_cartoon.value
@@ -72,18 +80,16 @@ def _(cartoon_rep, color_scheme, viewer, show_cartoon, show_sticks, show_surface
         viewer.add_surface(
             name="main_surface",
             surface_type="VDW",
-            opacity=0.45,
+            opacity=0.3,
             color="#38bdf8",
         )
     elif not show_surface.value and existing_surf is not None:
         existing_surf.remove()
-    return
 
 
 @app.cell
 def _(viewer_ui):
     viewer_ui
-    return
 
 
 @app.cell
@@ -110,7 +116,6 @@ def _(mo, viewer, viewer_ui):
             mo.ui.table(rows),
         ])
     summary
-    return
 
 
 if __name__ == "__main__":

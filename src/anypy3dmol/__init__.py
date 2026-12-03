@@ -9,6 +9,7 @@ from .models import (
     ResidueInfo,
     ShapeHandle,
 )
+from .pymol_selection import SelectionSyntaxError, parse_pymol_selection
 from .selections import Selection, make_residue_key, normalize_selection
 from .viewer import Viewer
 
@@ -21,6 +22,8 @@ __all__ = [
     "ResidueInfo",
     "AtomInfo",
     "Selection",
+    "SelectionSyntaxError",
+    "parse_pymol_selection",
     "make_residue_key",
     "normalize_selection",
     "infer_format",

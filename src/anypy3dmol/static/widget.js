@@ -123,6 +123,158 @@ function formatResidueShort(res) {
   return `${name}${res.resi}${icode}${chain}`.trim();
 }
 
+// ---------------------------------------------------------------------------
+// PyMOL Selection Algebra reference tables & evaluator
+// ---------------------------------------------------------------------------
+const PROTEIN_RESN = new Set([
+  "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
+  "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
+  "MSE", "SEC", "PYL", "HID", "HIE", "HIP", "CYX", "CYM", "ASH", "GLH",
+  "LYN", "SEP", "TPO", "PTR", "ACE", "NME", "ASX", "GLX",
+]);
+
+const NUCLEIC_RESN = new Set([
+  "A", "C", "G", "U", "T", "I",
+  "DA", "DC", "DG", "DT", "DU", "DI",
+  "RA", "RC", "RG", "RU",
+  "ADE", "CYT", "GUA", "URA", "THY",
+  "PSU", "5MC", "5MU", "H2U", "M2G", "OMC", "OMG",
+]);
+
+const SOLVENT_RESN = new Set([
+  "HOH", "WAT", "DOD", "H2O", "TIP", "TIP3", "TIP4", "SPC", "SOL",
+]);
+
+const AA_3TO1 = {
+  ALA: "A", ARG: "R", ASN: "N", ASP: "D", CYS: "C",
+  GLN: "Q", GLU: "E", GLY: "G", HIS: "H", ILE: "I",
+  LEU: "L", LYS: "K", MET: "M", PHE: "F", PRO: "P",
+  SER: "S", THR: "T", TRP: "W", TYR: "Y", VAL: "V",
+  MSE: "M", SEC: "U", PYL: "O", HID: "H", HIE: "H",
+  HIP: "H", CYX: "C", CYM: "C", ASH: "D", GLH: "E",
+  LYN: "K", SEP: "S", TPO: "T", PTR: "Y",
+};
+
+const PROTEIN_BACKBONE_ATOMS = new Set(["N", "CA", "C", "O", "OXT"]);
+const NUCLEIC_BACKBONE_ATOMS = new Set([
+  "P", "OP1", "OP2", "OP3", "O1P", "O2P", "O3P",
+  "O5'", "C5'", "C4'", "O4'", "C3'", "O3'", "C2'", "O2'", "C1'",
+  "O5*", "C5*", "C4*", "O4*", "C3*", "O3*", "C2*", "O2*", "C1*",
+]);
+
+const METAL_ELEMENTS = new Set([
+  "LI", "BE", "NA", "MG", "AL", "K", "CA", "SC", "TI", "V", "CR", "MN",
+  "FE", "CO", "NI", "CU", "ZN", "GA", "RB", "SR", "Y", "ZR", "NB", "MO",
+  "TC", "RU", "RH", "PD", "AG", "CD", "IN", "SN", "CS", "BA",
+  "LA", "CE", "PR", "ND", "PM", "SM", "EU", "GD", "TB", "DY", "HO", "ER", "TM", "YB", "LU",
+  "HF", "TA", "W", "RE", "OS", "IR", "PT", "AU", "HG", "TL", "PB", "BI", "PO",
+  "FR", "RA", "AC", "TH", "PA", "U", "NP", "PU", "AM", "CM", "BK", "CF", "ES", "FM", "MD", "NO", "LR",
+]);
+
+const SIDECHAIN_DONORS = {
+  ARG: new Set(["NE", "NH1", "NH2"]),
+  ASN: new Set(["ND2"]),
+  CYS: new Set(["SG"]),
+  GLN: new Set(["NE2"]),
+  HIS: new Set(["ND1", "NE2"]),
+  HID: new Set(["ND1"]),
+  HIE: new Set(["NE2"]),
+  HIP: new Set(["ND1", "NE2"]),
+  LYS: new Set(["NZ"]),
+  LYN: new Set(["NZ"]),
+  SER: new Set(["OG"]),
+  THR: new Set(["OG1"]),
+  TRP: new Set(["NE1"]),
+  TYR: new Set(["OH"]),
+  A: new Set(["N6", "O2'", "O2*", "O3'", "O3*", "O5'", "O5*"]),
+  DA: new Set(["N6", "O3'", "O3*", "O5'", "O5*"]),
+  C: new Set(["N4", "O2'", "O2*", "O3'", "O3*", "O5'", "O5*"]),
+  DC: new Set(["N4", "O3'", "O3*", "O5'", "O5*"]),
+  G: new Set(["N1", "N2", "O2'", "O2*", "O3'", "O3*", "O5'", "O5*"]),
+  DG: new Set(["N1", "N2", "O3'", "O3*", "O5'", "O5*"]),
+  U: new Set(["N3", "O2'", "O2*", "O3'", "O3*", "O5'", "O5*"]),
+  T: new Set(["N3", "O3'", "O3*", "O5'", "O5*"]),
+  DT: new Set(["N3", "O3'", "O3*", "O5'", "O5*"]),
+};
+
+const SIDECHAIN_ACCEPTORS = {
+  ASN: new Set(["OD1"]),
+  ASP: new Set(["OD1", "OD2"]),
+  ASH: new Set(["OD1", "OD2"]),
+  CYS: new Set(["SG"]),
+  CYM: new Set(["SG"]),
+  GLN: new Set(["OE1"]),
+  GLU: new Set(["OE1", "OE2"]),
+  GLH: new Set(["OE1", "OE2"]),
+  HIS: new Set(["ND1", "NE2"]),
+  HID: new Set(["NE2"]),
+  HIE: new Set(["ND1"]),
+  MET: new Set(["SD"]),
+  SER: new Set(["OG"]),
+  THR: new Set(["OG1"]),
+  TYR: new Set(["OH"]),
+};
+
+const PYMOL_REP_ALIASES = {
+  cartoon: "cartoon",
+  ribbon: "cartoon",
+  stick: "stick",
+  sticks: "stick",
+  sphere: "sphere",
+  spheres: "sphere",
+  line: "line",
+  lines: "line",
+  cross: "cross",
+  nonbonded: "cross",
+  nb_spheres: "cross",
+  surface: "surface",
+  clicksphere: "clicksphere",
+};
+
+function wildcardMatch(text, pattern, caseInsensitive = true) {
+  const s = text == null ? "" : String(text);
+  const p = pattern == null ? "" : String(pattern);
+  if (p === "*") return true;
+  if (!p.includes("*")) {
+    return caseInsensitive ? s.toLowerCase() === p.toLowerCase() : s === p;
+  }
+  const escaped = p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  const re = new RegExp(`^${escaped}$`, caseInsensitive ? "i" : "");
+  return re.test(s);
+}
+
+function matchNumericItem(numVal, icode, item) {
+  if (item.wildcard === "*") return true;
+  if (numVal == null || Number.isNaN(Number(numVal))) return false;
+  const n = Number(numVal);
+  const ic = (icode || "").toUpperCase();
+  if ("value" in item) {
+    if (n !== Number(item.value)) return false;
+    if (item.icode && ic !== String(item.icode).toUpperCase()) return false;
+    return true;
+  }
+  if (item.start != null) {
+    const startNum = Number(item.start);
+    if (n < startNum) return false;
+    if (n === startNum && item.start_icode && ic < String(item.start_icode).toUpperCase()) {
+      return false;
+    }
+  }
+  if (item.end != null) {
+    const endNum = Number(item.end);
+    if (n > endNum) return false;
+    if (n === endNum && item.end_icode && ic > String(item.end_icode).toUpperCase()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function normalizeColorName(c) {
+  if (c == null) return "";
+  return String(c).trim().toLowerCase();
+}
+
 function render({ model, el }) {
   let disposed = false;
   let viewer = null;
@@ -137,8 +289,10 @@ function render({ model, el }) {
   const loadedModels = new Map(); // modelId -> { spec, glModel, numericId }
   const numericToModelId = new Map(); // numericId -> modelId
   const loadedSurfaces = new Map(); // repId -> { key, surfId, removed, token }
-  const loadedLabels = new Map(); // labelId -> { key, labelObj }
+  const surfaceAtoms = new Map(); // repId -> Set<AtomSpec>
+  const loadedLabels = new Map(); // labelId -> { key, labelObj, text, atoms }
   const loadedShapes = new Map(); // shapeId -> { key, shapeObj }
+  let atomStyleState = new Map(); // AtomSpec -> { reps: Set, colors: Set, cartoonColors: Set, ribbonColors: Set }
   let selectionLabelObjs = [];
 
   // Root DOM layout
@@ -215,11 +369,463 @@ function render({ model, el }) {
     }
   }
 
-  function resolveSelection(sel) {
+  function getAllLoadedAtomsInfo() {
+    const allAtoms = [];
+    const atomMeta = new Map(); // AtomSpec -> { modelId, modelName, numericId, glModel, modelAtoms, resKey }
+    const residueStats = new Map(); // resKey -> { hasCarbon, hasCA, hasN, hasC, hasP, hasC4Prime, resn, hetflag, atoms }
+
+    for (const [modelId, entry] of loadedModels.entries()) {
+      const modelAtoms = entry.glModel.selectedAtoms({});
+      const modelName = entry.spec.name || modelId;
+      for (const atom of modelAtoms) {
+        allAtoms.push(atom);
+        const chain = atom.chain != null ? String(atom.chain) : "";
+        const resi = atom.resi != null ? atom.resi : 0;
+        const icode = atom.icode != null ? String(atom.icode) : "";
+        const resKey = `${modelId}:${chain}:${resi}:${icode}`;
+        atomMeta.set(atom, {
+          modelId,
+          modelName,
+          numericId: entry.numericId,
+          glModel: entry.glModel,
+          modelAtoms,
+          resKey,
+        });
+
+        let rInfo = residueStats.get(resKey);
+        if (!rInfo) {
+          rInfo = {
+            modelId,
+            chain,
+            resi,
+            icode,
+            resn: String(atom.resn || "").toUpperCase(),
+            hetflag: Boolean(atom.hetflag),
+            hasCarbon: false,
+            hasCA: false,
+            hasN: false,
+            hasC: false,
+            hasP: false,
+            hasC4Prime: false,
+            atoms: [],
+          };
+          residueStats.set(resKey, rInfo);
+        }
+        rInfo.atoms.push(atom);
+        const elem = String(atom.elem || "").toUpperCase();
+        const aname = String(atom.atom || "").toUpperCase();
+        if (elem === "C") rInfo.hasCarbon = true;
+        if (aname === "CA") rInfo.hasCA = true;
+        if (aname === "N") rInfo.hasN = true;
+        if (aname === "C") rInfo.hasC = true;
+        if (aname === "P") rInfo.hasP = true;
+        if (aname === "C4'" || aname === "C4*") rInfo.hasC4Prime = true;
+      }
+    }
+
+    // Finalize chemical class booleans per residue
+    for (const rInfo of residueStats.values()) {
+      rInfo.isSolvent = SOLVENT_RESN.has(rInfo.resn);
+      rInfo.isProtein =
+        !rInfo.isSolvent &&
+        (PROTEIN_RESN.has(rInfo.resn) || (!rInfo.hetflag && rInfo.hasCA && rInfo.hasN && rInfo.hasC));
+      rInfo.isNucleic =
+        !rInfo.isSolvent &&
+        !rInfo.isProtein &&
+        (NUCLEIC_RESN.has(rInfo.resn) || (!rInfo.hetflag && (rInfo.hasP || rInfo.hasC4Prime)));
+      rInfo.isPolymer = rInfo.isProtein || rInfo.isNucleic;
+    }
+
+    return { allAtoms, atomMeta, residueStats };
+  }
+
+  function isAtomHydrogen(atom) {
+    const elem = String(atom.elem || "").toUpperCase();
+    return elem === "H" || elem === "D";
+  }
+
+  function isAtomBackbone(atom, rInfo, meta) {
+    if (!rInfo || !rInfo.isPolymer) return false;
+    const aname = String(atom.atom || "").toUpperCase();
+    if (rInfo.isProtein && PROTEIN_BACKBONE_ATOMS.has(aname)) return true;
+    if (rInfo.isNucleic && NUCLEIC_BACKBONE_ATOMS.has(aname)) return true;
+    // Hydrogens bonded to backbone atoms are also backbone in PyMOL
+    if (isAtomHydrogen(atom) && Array.isArray(atom.bonds) && meta?.modelAtoms) {
+      for (const bIdx of atom.bonds) {
+        const nbr = meta.modelAtoms[bIdx];
+        if (!nbr) continue;
+        const nName = String(nbr.atom || "").toUpperCase();
+        if (
+          (rInfo.isProtein && PROTEIN_BACKBONE_ATOMS.has(nName)) ||
+          (rInfo.isNucleic && NUCLEIC_BACKBONE_ATOMS.has(nName))
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function isAtomDonor(atom, rInfo, meta) {
+    const elem = String(atom.elem || "").toUpperCase();
+    if (elem !== "N" && elem !== "O" && elem !== "S") return false;
+    // Direct check via bonded hydrogens if present
+    if (Array.isArray(atom.bonds) && meta?.modelAtoms) {
+      for (const bIdx of atom.bonds) {
+        const nbr = meta.modelAtoms[bIdx];
+        if (nbr && isAtomHydrogen(nbr)) return true;
+      }
+    }
+    const resn = rInfo?.resn || String(atom.resn || "").toUpperCase();
+    const aname = String(atom.atom || "").toUpperCase();
+    if (rInfo?.isSolvent && elem === "O") return true;
+    if (rInfo?.isProtein) {
+      if (aname === "N" && resn !== "PRO") return true;
+      return Boolean(SIDECHAIN_DONORS[resn]?.has(aname));
+    }
+    if (rInfo?.isNucleic) {
+      return Boolean(SIDECHAIN_DONORS[resn]?.has(aname));
+    }
+    return false;
+  }
+
+  function isAtomAcceptor(atom, rInfo) {
+    const elem = String(atom.elem || "").toUpperCase();
+    if (elem !== "N" && elem !== "O" && elem !== "S" && elem !== "F") return false;
+    const resn = rInfo?.resn || String(atom.resn || "").toUpperCase();
+    const aname = String(atom.atom || "").toUpperCase();
+    if (rInfo?.isSolvent && elem === "O") return true;
+    if (rInfo?.isProtein) {
+      if (aname === "O" || aname === "OXT") return true;
+      return Boolean(SIDECHAIN_ACCEPTORS[resn]?.has(aname));
+    }
+    if (rInfo?.isNucleic) {
+      return elem === "O" || elem === "N";
+    }
+    return elem === "O" || elem === "N" || elem === "F";
+  }
+
+  function evalPepseq(queryItems, ctx) {
+    const matched = new Set();
+    // Group protein residues in order per (modelId, chain)
+    const chains = new Map(); // `${modelId}:${chain}` -> residueInfo[]
+    for (const rInfo of ctx.residueStats.values()) {
+      if (!rInfo.isProtein) continue;
+      const ck = `${rInfo.modelId}:${rInfo.chain}`;
+      let list = chains.get(ck);
+      if (!list) {
+        list = [];
+        chains.set(ck, list);
+      }
+      list.push(rInfo);
+    }
+
+    for (const residues of chains.values()) {
+      const seq = residues.map((r) => AA_3TO1[r.resn] || "X").join("");
+      for (const item of queryItems) {
+        const pattern = String(item.value || "").toUpperCase();
+        if (!pattern) continue;
+        const escaped = pattern
+          .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+          .replace(/\*/g, ".*")
+          .replace(/X/g, ".");
+        const re = new RegExp(escaped, "g");
+        let m;
+        while ((m = re.exec(seq)) !== null) {
+          const start = m.index;
+          const end = start + m[0].length;
+          for (let idx = start; idx < end; idx++) {
+            for (const a of residues[idx].atoms) matched.add(a);
+          }
+          // Advance by 1 to find overlapping occurrences too
+          if (m[0].length === 0) re.lastIndex++;
+          else re.lastIndex = start + 1;
+        }
+      }
+    }
+    return matched;
+  }
+
+  function hasAtomSurface(atom) {
+    for (const s of surfaceAtoms.values()) {
+      if (s.has(atom)) return true;
+    }
+    return false;
+  }
+
+  function evaluatePymolAst(ast, ctx) {
+    if (!ast || typeof ast !== "object") return new Set(ctx.allAtoms);
+    const op = ast.op;
+
+    if (op === "all" || op === "enabled") {
+      return new Set(ctx.allAtoms);
+    }
+    if (op === "none") {
+      return new Set();
+    }
+    if (op === "not") {
+      const inner = evaluatePymolAst(ast.expr, ctx);
+      const out = new Set();
+      for (const a of ctx.allAtoms) {
+        if (!inner.has(a)) out.add(a);
+      }
+      return out;
+    }
+    if (op === "and") {
+      const args = ast.args || [];
+      if (args.length === 0) return new Set(ctx.allAtoms);
+      let acc = evaluatePymolAst(args[0], ctx);
+      for (let i = 1; i < args.length; i++) {
+        if (acc.size === 0) return acc;
+        const next = evaluatePymolAst(args[i], ctx);
+        const inter = new Set();
+        for (const a of acc) {
+          if (next.has(a)) inter.add(a);
+        }
+        acc = inter;
+      }
+      return acc;
+    }
+    if (op === "or") {
+      const out = new Set();
+      for (const arg of ast.args || []) {
+        const sub = evaluatePymolAst(arg, ctx);
+        for (const a of sub) out.add(a);
+      }
+      return out;
+    }
+    if (op === "first") {
+      const inner = evaluatePymolAst(ast.expr, ctx);
+      for (const a of ctx.allAtoms) {
+        if (inner.has(a)) return new Set([a]);
+      }
+      return new Set();
+    }
+    if (op === "last") {
+      const inner = evaluatePymolAst(ast.expr, ctx);
+      for (let i = ctx.allAtoms.length - 1; i >= 0; i--) {
+        if (inner.has(ctx.allAtoms[i])) return new Set([ctx.allAtoms[i]]);
+      }
+      return new Set();
+    }
+    if (op === "raw_3dmol") {
+      const resolved = resolveSelection(ast.spec, ctx);
+      const out = new Set();
+      for (const entry of loadedModels.values()) {
+        for (const a of entry.glModel.selectedAtoms(resolved)) {
+          out.add(a);
+        }
+      }
+      return out;
+    }
+
+    if (op === "id") {
+      const field = ast.field;
+      const items = ast.items || [];
+      if (field === "pepseq") {
+        return evalPepseq(items, ctx);
+      }
+      if (field === "label") {
+        const out = new Set();
+        for (const entry of loadedLabels.values()) {
+          if (items.some((it) => wildcardMatch(entry.text, it.value, true))) {
+            for (const a of entry.atoms || []) out.add(a);
+          }
+        }
+        return out;
+      }
+
+      const out = new Set();
+      for (const atom of ctx.allAtoms) {
+        const meta = ctx.atomMeta.get(atom);
+        let matched = false;
+        switch (field) {
+          case "model":
+            matched = items.some(
+              (it) =>
+                wildcardMatch(meta.modelId, it.value, true) ||
+                wildcardMatch(meta.modelName, it.value, true)
+            );
+            break;
+          case "chain":
+            matched = items.some((it) => wildcardMatch(atom.chain ?? "", it.value, false));
+            break;
+          case "segi": {
+            const seg = atom.segid ?? atom.properties?.segid ?? "";
+            matched = items.some((it) => wildcardMatch(seg, it.value, true));
+            break;
+          }
+          case "resn":
+            matched = items.some((it) => wildcardMatch(atom.resn ?? "", it.value, true));
+            break;
+          case "resi":
+            matched = items.some((it) => matchNumericItem(atom.resi, atom.icode, it));
+            break;
+          case "name":
+            matched = items.some((it) => wildcardMatch(atom.atom ?? "", it.value, true));
+            break;
+          case "alt": {
+            const altVal = atom.altLoc ?? atom.alt ?? "";
+            matched = items.some((it) => wildcardMatch(altVal, it.value, false));
+            break;
+          }
+          case "index":
+            // PyMOL `index` is 1-based per-object atom index
+            matched = items.some((it) => matchNumericItem((atom.index ?? 0) + 1, "", it));
+            break;
+          case "id":
+            matched = items.some((it) => matchNumericItem(atom.serial, "", it));
+            break;
+          case "rank":
+            // PyMOL `rank` is 0-based per-object load-order atom index
+            matched = items.some((it) => matchNumericItem(atom.index, "", it));
+            break;
+          default:
+            matched = false;
+        }
+        if (matched) out.add(atom);
+      }
+      return out;
+    }
+
+    if (op === "chem") {
+      const cls = ast.class;
+      const out = new Set();
+      for (const atom of ctx.allAtoms) {
+        const meta = ctx.atomMeta.get(atom);
+        const rInfo = ctx.residueStats.get(meta.resKey);
+        const elem = String(atom.elem || "").toUpperCase();
+        const aname = String(atom.atom || "").toUpperCase();
+        let matched = false;
+
+        switch (cls) {
+          case "solvent":
+            matched = Boolean(rInfo?.isSolvent);
+            break;
+          case "polymer":
+            matched = Boolean(rInfo?.isPolymer);
+            break;
+          case "polymer.protein":
+            matched = Boolean(rInfo?.isProtein);
+            break;
+          case "polymer.nucleic":
+            matched = Boolean(rInfo?.isNucleic);
+            break;
+          case "organic":
+            matched = Boolean(rInfo && !rInfo.isPolymer && !rInfo.isSolvent && rInfo.hasCarbon);
+            break;
+          case "inorganic":
+            matched = Boolean(rInfo && !rInfo.isPolymer && !rInfo.isSolvent && !rInfo.hasCarbon);
+            break;
+          case "guide":
+            matched =
+              (Boolean(rInfo?.isProtein) && aname === "CA") ||
+              (Boolean(rInfo?.isNucleic) && (aname === "C4'" || aname === "C4*" || aname === "P"));
+            break;
+          case "hetatm":
+            matched = Boolean(atom.hetflag);
+            break;
+          case "hydrogens":
+            matched = isAtomHydrogen(atom);
+            break;
+          case "backbone":
+            matched = isAtomBackbone(atom, rInfo, meta);
+            break;
+          case "sidechain":
+            matched = Boolean(rInfo?.isPolymer) && !isAtomBackbone(atom, rInfo, meta);
+            break;
+          case "metals":
+            matched = METAL_ELEMENTS.has(elem);
+            break;
+          case "donors":
+            matched = isAtomDonor(atom, rInfo, meta);
+            break;
+          case "acceptors":
+            matched = isAtomAcceptor(atom, rInfo);
+            break;
+          default:
+            matched = false;
+        }
+        if (matched) out.add(atom);
+      }
+      return out;
+    }
+
+    if (op === "style") {
+      const attr = ast.attr;
+      const vals = (ast.values || []).map((v) => String(v).toLowerCase());
+      const out = new Set();
+
+      for (const atom of ctx.allAtoms) {
+        const st = atomStyleState.get(atom);
+        const hasSurf = hasAtomSurface(atom);
+        let matched = false;
+
+        if (attr === "visible") {
+          matched = Boolean((st && st.reps.size > 0) || hasSurf);
+        } else if (attr === "rep") {
+          for (const v of vals) {
+            const mapped = PYMOL_REP_ALIASES[v] || v;
+            if (mapped === "surface") {
+              if (hasSurf) {
+                matched = true;
+                break;
+              }
+            } else if (st) {
+              for (const r of st.reps) {
+                if (wildcardMatch(r, mapped, true)) {
+                  matched = true;
+                  break;
+                }
+              }
+              if (matched) break;
+            }
+          }
+        } else if (attr === "color") {
+          if (st) {
+            for (const c of st.colors) {
+              if (vals.some((v) => wildcardMatch(c, v, true))) {
+                matched = true;
+                break;
+              }
+            }
+          }
+        } else if (attr === "cartoon_color") {
+          if (st) {
+            for (const c of st.cartoonColors) {
+              if (vals.some((v) => wildcardMatch(c, v, true))) {
+                matched = true;
+                break;
+              }
+            }
+          }
+        } else if (attr === "ribbon_color") {
+          if (st) {
+            for (const c of st.ribbonColors) {
+              if (vals.some((v) => wildcardMatch(c, v, true))) {
+                matched = true;
+                break;
+              }
+            }
+          }
+        }
+        if (matched) out.add(atom);
+      }
+      return out;
+    }
+
+    return new Set();
+  }
+
+  function resolveSelection(sel, sharedCtx = null) {
     if (!sel || typeof sel !== "object") return {};
     const out = {};
     for (const [k, v] of Object.entries(sel)) {
-      if (k === "model") {
+      if (k === "__pymol__") {
+        const ctx = sharedCtx || getAllLoadedAtomsInfo();
+        const matchedSet = evaluatePymolAst(v, ctx);
+        out.predicate = (atom) => matchedSet.has(atom);
+      } else if (k === "model") {
         if (typeof v === "string") {
           const entry = loadedModels.get(v);
           if (entry) {
@@ -232,19 +838,61 @@ function render({ model, el }) {
           out.model = v;
         }
       } else if ((k === "or" || k === "and") && Array.isArray(v)) {
-        out[k] = v.map((sub) => resolveSelection(sub));
+        out[k] = v.map((sub) => resolveSelection(sub, sharedCtx));
       } else if (k === "not" && v && typeof v === "object") {
-        out[k] = resolveSelection(v);
+        out[k] = resolveSelection(v, sharedCtx);
       } else if (k === "within" && v && typeof v === "object") {
         out[k] = {
           ...v,
-          sel: v.sel ? resolveSelection(v.sel) : {},
+          sel: v.sel ? resolveSelection(v.sel, sharedCtx) : {},
         };
       } else {
         out[k] = v;
       }
     }
     return out;
+  }
+
+  function recordStyleApplication(resolvedSel, styleObj, mode) {
+    const styleEntries = Object.entries(styleObj || {});
+    for (const entry of loadedModels.values()) {
+      const matched = entry.glModel.selectedAtoms(resolvedSel);
+      for (const atom of matched) {
+        let st = atomStyleState.get(atom);
+        if (!st || mode === "set") {
+          st = {
+            reps: new Set(),
+            colors: new Set(),
+            cartoonColors: new Set(),
+            ribbonColors: new Set(),
+          };
+          atomStyleState.set(atom, st);
+        }
+        for (const [repName, cfg] of styleEntries) {
+          if (cfg && typeof cfg === "object" && cfg.hidden) continue;
+          const normRep = PYMOL_REP_ALIASES[repName.toLowerCase()] || repName.toLowerCase();
+          st.reps.add(normRep);
+          if (cfg && typeof cfg === "object") {
+            const colorVal = normalizeColorName(cfg.color);
+            const schemeVal = normalizeColorName(cfg.colorscheme);
+            if (colorVal) {
+              st.colors.add(colorVal);
+              if (normRep === "cartoon") {
+                st.cartoonColors.add(colorVal);
+                st.ribbonColors.add(colorVal);
+              }
+            }
+            if (schemeVal) {
+              st.colors.add(schemeVal);
+              if (normRep === "cartoon") {
+                st.cartoonColors.add(schemeVal);
+                st.ribbonColors.add(schemeVal);
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
   function buildStyleObject(rep) {
@@ -319,7 +967,7 @@ function render({ model, el }) {
         id: r.id,
         rep_type: r.rep_type,
         mode: r.mode || "add",
-        selection: resolveSelection(r.selection),
+        selection: r.selection,
         style: r.style,
       })),
       highlightSelected,
@@ -329,6 +977,7 @@ function render({ model, el }) {
       selectedResidues,
       selectedAtoms,
       modelIds: Array.from(loadedModels.keys()),
+      surfaceIds: Array.from(surfaceAtoms.keys()),
     });
 
     if (!force && signature === lastStyleSignature) {
@@ -338,15 +987,19 @@ function render({ model, el }) {
 
     // Reset atom styles cleanly without touching models, surfaces, labels, shapes, or camera
     viewer.setStyle({}, {});
+    atomStyleState = new Map();
+    const evalCtx = getAllLoadedAtomsInfo();
 
     for (const rep of styleReps) {
-      const sel = resolveSelection(rep.selection);
+      const sel = resolveSelection(rep.selection, evalCtx);
       const styleObj = buildStyleObject(rep);
-      if (rep.mode === "set") {
+      const mode = rep.mode === "set" ? "set" : "add";
+      if (mode === "set") {
         viewer.setStyle(sel, styleObj);
       } else {
         viewer.addStyle(sel, styleObj);
       }
+      recordStyleApplication(sel, styleObj, mode);
     }
 
     clearSelectionLabels();
@@ -434,21 +1087,21 @@ function render({ model, el }) {
           }
         }
         loadedSurfaces.delete(repId);
+        surfaceAtoms.delete(repId);
         changed = true;
       }
     }
 
     // 2. Add or update changed surfaces (skip untouched surfaces!)
+    const evalCtx = activeSurfaces.length > 0 ? getAllLoadedAtomsInfo() : null;
     for (const rep of activeSurfaces) {
-      const sel = resolveSelection(rep.selection);
-      const allSel = rep.all_selection ? resolveSelection(rep.all_selection) : sel;
       const surfaceTypeVal = resolveSurfaceType(rep.surface_type);
       const styleObj = rep.style || {};
       const key = JSON.stringify({
         surfaceTypeVal,
         styleObj,
-        sel,
-        allSel,
+        selection: rep.selection,
+        allSelection: rep.all_selection,
         modelIds: Array.from(loadedModels.keys()),
       });
 
@@ -456,6 +1109,16 @@ function render({ model, el }) {
       if (existing && existing.key === key) {
         continue;
       }
+
+      const sel = resolveSelection(rep.selection, evalCtx);
+      const allSel = rep.all_selection ? resolveSelection(rep.all_selection, evalCtx) : sel;
+
+      // Record atoms covered by this surface for `visible` and `rep surface`
+      const covered = new Set();
+      for (const mEntry of loadedModels.values()) {
+        for (const a of mEntry.glModel.selectedAtoms(sel)) covered.add(a);
+      }
+      surfaceAtoms.set(rep.id, covered);
 
       if (existing) {
         existing.removed = true;
@@ -517,9 +1180,14 @@ function render({ model, el }) {
       }
     }
 
+    const evalCtx = labels.length > 0 ? getAllLoadedAtomsInfo() : null;
     for (const spec of labels) {
-      const resolvedSel = spec.selection ? resolveSelection(spec.selection) : undefined;
-      const key = JSON.stringify({ text: spec.text, options: spec.options, resolvedSel });
+      const key = JSON.stringify({
+        text: spec.text,
+        options: spec.options,
+        selection: spec.selection,
+        modelIds: Array.from(loadedModels.keys()),
+      });
       const existing = loadedLabels.get(spec.id);
       if (existing && existing.key === key) continue;
 
@@ -530,8 +1198,15 @@ function render({ model, el }) {
           // Ignore
         }
       }
+      const resolvedSel = spec.selection ? resolveSelection(spec.selection, evalCtx) : undefined;
       const labelObj = viewer.addLabel(spec.text, spec.options || {}, resolvedSel);
-      loadedLabels.set(spec.id, { key, labelObj });
+      const matchedAtoms = [];
+      if (resolvedSel) {
+        for (const mEntry of loadedModels.values()) {
+          for (const a of mEntry.glModel.selectedAtoms(resolvedSel)) matchedAtoms.push(a);
+        }
+      }
+      loadedLabels.set(spec.id, { key, labelObj, text: spec.text, atoms: matchedAtoms });
       changed = true;
     }
 
@@ -780,9 +1455,12 @@ function render({ model, el }) {
   function fullSync({ forceStyles = false } = {}) {
     if (!viewer || disposed) return;
     const mChanged = syncModels();
-    const sChanged = applyStylesAndSelection(forceStyles || mChanged);
-    const surfChanged = syncSurfaces();
     const lblChanged = syncLabels();
+    let sChanged = applyStylesAndSelection(forceStyles || mChanged || lblChanged);
+    const surfChanged = syncSurfaces();
+    if (surfChanged) {
+      sChanged = applyStylesAndSelection(false) || sChanged;
+    }
     const shpChanged = syncShapes();
     updateStatusContent();
     if (mChanged || sChanged || surfChanged || lblChanged || shpChanged) {

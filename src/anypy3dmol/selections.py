@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
+
+from .pymol_selection import parse_pymol_selection, resolve_pymol_ast
 
 if TYPE_CHECKING:
     from .models import AtomInfo, ModelHandle, ResidueInfo
@@ -32,6 +34,8 @@ def normalize_selection(
 
     Supported inputs:
     - ``None`` or ``{}``: selects all atoms (optionally scoped to ``model``)
+    - ``str``: PyMOL Selection Algebra string (e.g. ``"resi 3 or name CYS+HIS"``,
+      ``"polymer.protein and chain A"``, ``"//A/10-20/CA"``, ``"sele"``)
     - ``dict`` / ``Mapping``: copied and normalized (e.g., ``ModelHandle`` in ``"model"`` resolved)
     - ``ResidueInfo`` / ``AtomInfo``: converted via ``.to_selection()``
     - ``Selection``: converted via ``.to_dict()``
@@ -43,6 +47,8 @@ def normalize_selection(
     spec: dict[str, Any]
     if selection is None:
         spec = {}
+    elif isinstance(selection, str):
+        spec = {"__pymol__": parse_pymol_selection(selection)}
     elif isinstance(selection, Selection):
         spec = selection.to_dict()
     elif isinstance(selection, (ResidueInfo, AtomInfo)):
@@ -61,8 +67,8 @@ def normalize_selection(
     else:
         raise TypeError(
             f"Unsupported selection type {type(selection).__name__!r}. "
-            "Expected dict, Selection, ResidueInfo, AtomInfo, (chain, resi) tuple, "
-            "iterable of residues, or None."
+            "Expected str (PyMOL syntax), dict, Selection, ResidueInfo, AtomInfo, "
+            "(chain, resi) tuple, iterable of residues, or None."
         )
 
     if model is not None:
@@ -71,6 +77,62 @@ def normalize_selection(
         spec["model"] = model_ref
 
     return spec
+
+
+def resolve_selection_spec(
+    spec: Mapping[str, Any],
+    *,
+    named_selections: Mapping[str, Mapping[str, Any]] | None = None,
+    model_name_to_id: Mapping[str, str] | None = None,
+    selected_residues: Sequence[Mapping[str, Any]] | None = None,
+    strict: bool = True,
+) -> dict[str, Any]:
+    """Recursively resolve any ``__pymol__`` AST nodes inside a normalized selection dict."""
+    out: dict[str, Any] = {}
+    for key, val in spec.items():
+        if key == "__pymol__" and isinstance(val, Mapping):
+            out[key] = resolve_pymol_ast(
+                val,
+                named_selections=named_selections,
+                model_name_to_id=model_name_to_id,
+                selected_residues=selected_residues,
+                strict=strict,
+            )
+        elif key in {"or", "and"} and isinstance(val, list):
+            out[key] = [
+                resolve_selection_spec(
+                    item,
+                    named_selections=named_selections,
+                    model_name_to_id=model_name_to_id,
+                    selected_residues=selected_residues,
+                    strict=strict,
+                )
+                if isinstance(item, Mapping)
+                else item
+                for item in val
+            ]
+        elif key == "not" and isinstance(val, Mapping):
+            out[key] = resolve_selection_spec(
+                val,
+                named_selections=named_selections,
+                model_name_to_id=model_name_to_id,
+                selected_residues=selected_residues,
+                strict=strict,
+            )
+        elif key == "within" and isinstance(val, Mapping):
+            w_copy = dict(val)
+            if isinstance(w_copy.get("sel"), Mapping):
+                w_copy["sel"] = resolve_selection_spec(
+                    w_copy["sel"],
+                    named_selections=named_selections,
+                    model_name_to_id=model_name_to_id,
+                    selected_residues=selected_residues,
+                    strict=strict,
+                )
+            out[key] = w_copy
+        else:
+            out[key] = val
+    return out
 
 
 def _normalize_mapping(mapping: Mapping[str, Any]) -> dict[str, Any]:
@@ -165,8 +227,10 @@ class Selection:
     {'or': [{'chain': 'A'}, {'hetflag': True}]}
     """
 
-    def __init__(self, **spec: Any) -> None:
+    def __init__(self, expr: str | None = None, **spec: Any) -> None:
         normalized: dict[str, Any] = {}
+        if expr is not None:
+            normalized["__pymol__"] = parse_pymol_selection(expr)
         for key, value in spec.items():
             if value is None:
                 continue
@@ -177,6 +241,11 @@ class Selection:
             else:
                 normalized[key] = value
         self._spec = _normalize_mapping(normalized)
+
+    @classmethod
+    def pymol(cls, expr: str) -> Selection:
+        """Create a :class:`Selection` from a PyMOL selection algebra string."""
+        return cls(expr)
 
     @classmethod
     def all(cls) -> Selection:
@@ -246,7 +315,7 @@ class Selection:
             out["not" if k == "not_" else k] = v
         return out
 
-    def __and__(self, other: Selection | Mapping[str, Any]) -> Selection:
+    def __and__(self, other: Selection | str | Mapping[str, Any]) -> Selection:
         other_dict = other.to_dict() if isinstance(other, Selection) else normalize_selection(other)
         mine = self.to_dict()
         # Merge cleanly if keys don't collide; otherwise wrap in 3Dmol `and`
@@ -254,7 +323,7 @@ class Selection:
             return Selection(**{**mine, **other_dict})
         return Selection(**{"and": [mine, other_dict]})
 
-    def __or__(self, other: Selection | Mapping[str, Any]) -> Selection:
+    def __or__(self, other: Selection | str | Mapping[str, Any]) -> Selection:
         other_dict = other.to_dict() if isinstance(other, Selection) else normalize_selection(other)
         mine = self.to_dict()
         clauses: list[dict[str, Any]] = []
