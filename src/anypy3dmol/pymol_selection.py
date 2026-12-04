@@ -702,12 +702,15 @@ def resolve_pymol_ast(
     model_name_to_id: Mapping[str, str] | None = None,
     selected_residues: Sequence[Mapping[str, Any]] | None = None,
     strict: bool = True,
+    live_sele: bool = False,
 ) -> dict[str, Any]:
     """Resolve ``named`` nodes in a PyMOL AST as a point-in-time snapshot.
 
     Resolution priority for a named reference ``name``:
     1. Explicit named selection in ``named_selections`` (exact or case-insensitive).
-    2. Built-in ``sele`` -> snapshot of ``selected_residues``.
+    2. Built-in ``sele`` -> snapshot of ``selected_residues`` (or, if ``live_sele=True``,
+       a ``{"op": "sele"}`` node that the frontend evaluates against the selection
+       current at evaluation time).
     3. Loaded model name or model ID in ``model_name_to_id``.
     4. If ``optional=True`` (``?name``), resolves to ``{"op": "none"}``.
     5. If ``strict=True`` and unresolved, raises :class:`SelectionSyntaxError`.
@@ -746,6 +749,8 @@ def resolve_pymol_ast(
                 return _selection_dict_to_ast(named_lower[ref_name.lower()])
 
             # 2. Built-in `sele` bound to clicked `selected_residues`
+            if ref_name.lower() == "sele" and live_sele:
+                return {"op": "sele"}
             if ref_name.lower() == "sele" and selected_residues is not None:
                 return _residues_to_ast(selected_residues)
 

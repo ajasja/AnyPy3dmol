@@ -9,7 +9,7 @@ Works seamlessly in **JupyterLab**, **VS Code Notebooks**, **Marimo**, and **Goo
 
 - **Incremental, non-destructive updates:** Adding, updating, hiding, or removing representations, surfaces, models, labels, or shapes never rebuilds the viewer and **always preserves your camera orientation**.
 - **Pythonic handle-based API + `py3Dmol` aliases:** Manipulate representations directly via handles (`rep.update(...)`, `rep.hide()`, `rep.remove()`) or use familiar `py3Dmol`-style methods (`setStyle`, `addStyle`, `addSurface`, `zoomTo`, etc.).
-- **Bidirectional atom & residue click selection:** Clicking residues/atoms in the 3D canvas toggles them in `viewer.selected_residues` (synced to Python via traitlets), highlights them visually in-place, and triggers Python callbacks (`on_atom_click`, `on_residue_click`, `on_selection_change`).
+- **Bidirectional atom & residue click selection:** Clicking residues/atoms in the 3D canvas toggles them in `viewer.selected_residues` (synced to Python via traitlets), highlights them visually in-place, and triggers Python callbacks (`on_atom_click`, `on_residue_click`, `on_selection_change`). Select residues from Python with PyMOL selection strings via `viewer.select_residues(...)` / `viewer.deselect_residues(...)`.
 - **Zero-build ESM + optional offline bundle:** Loads 3Dmol.js from CDN (`esm.sh`) by default for lightweight notebooks, or pass `Viewer(offline=True)` to use the bundled offline copy of `3Dmol-min.js`.
 
 ## Installation
@@ -98,11 +98,15 @@ unsub = viewer.on_residue_click(lambda res: print("Clicked:", res.label))
 viewer.on_atom_click(lambda atom: print(atom.resn, atom.resi, atom.atom, atom.x, atom.y, atom.z))
 viewer.on_selection_change(lambda residues: print("Selected count:", len(residues)))
 
-# Programmatically modify selection from Python (updates highlights in viewer)
-viewer.select_residue("A", 16)
-viewer.deselect_residue("A", 16)
+# Programmatically modify the selection with PyMOL selection strings (updates highlights in viewer)
+viewer.select_residues("chain I")                 # add every residue matching the selection
+viewer.select_residues("chain E and resn CYS")
+viewer.deselect_residues("chain I and resi 5-10") # remove matching residues
+viewer.set_selected_residues("resn CYS+HIS")      # replace the whole selection
 viewer.clear_selection()
 ```
+
+`select_residues`, `deselect_residues`, and `set_selected_residues` select whole residues (any residue with at least one matching atom). The selection string is evaluated by the viewer against the loaded structures, so `viewer.selected_residues` and `on_selection_change` callbacks update once the viewer has applied it — inspect the result in a later cell. Requests made before the viewer is displayed are applied when it first renders.
 
 ### Reactive Selection in Marimo
 

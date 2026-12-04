@@ -200,6 +200,53 @@ def test_residue_selection_and_click_callbacks():
     assert len(clicked_residues) == 1
 
 
+def test_pymol_string_residue_selection_requests():
+    v = Viewer()
+    m = v.add_model(MINI_PDB, name="pep")
+
+    v.select_residues("resn ALA")
+    v.deselect_residues("resi 2", model=m)
+    reqs = v._selection_requests
+    assert [r["action"] for r in reqs] == ["add", "remove"]
+    assert [r["id"] for r in reqs] == [1, 2]
+    assert "__pymol__" in reqs[0]["selection"]
+    assert reqs[1]["selection"]["model"] == m.id
+
+    # `set` supersedes pending requests
+    v.set_selected_residues("chain A")
+    assert [r["action"] for r in v._selection_requests] == ["set"]
+    set_id = v._selection_requests[0]["id"]
+    assert set_id == 3
+
+    # Frontend acknowledgement prunes applied requests
+    v.select_residues("resi 1")
+    v._selection_requests_applied = set_id
+    assert [r["action"] for r in v._selection_requests] == ["add"]
+
+    # clear_selection drops pending requests
+    v.clear_selection()
+    assert v._selection_requests == []
+
+    # `sele` in selection requests is left for the frontend to evaluate live...
+    v.select_residue("A", 1)
+    v.select_residues("sele or resi 2")
+    live = v._selection_requests[-1]["selection"]["__pymol__"]
+    assert {"op": "sele"} in live["args"]
+    # ...while representations and named selections keep snapshot semantics
+    rep = v.add_stick("sele")
+    assert "sele" not in str(rep.spec["selection"])
+    v.select("snap", "sele")
+    assert {"op": "sele"} != v.named_selections["snap"]["__pymol__"]
+    assert "'sele'" not in str(v.named_selections["snap"])
+    v.clear_selection()
+
+    # Only PyMOL strings are accepted; invalid syntax / names raise eagerly
+    with pytest.raises(TypeError):
+        v.select_residues([("A", 1)])  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        v.select_residues("%undefined_name")
+
+
 def test_py3dmol_compatible_aliases():
     v = Viewer()
     m = v.addModel(MINI_PDB, "pdb")

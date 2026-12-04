@@ -608,6 +608,25 @@ function render({ model, el }) {
       }
       return new Set();
     }
+    if (op === "sele") {
+      // Live `sele`: residues selected at evaluation time (while applying queued
+      // selection requests, the in-progress selection is passed via ctx.seleResidues).
+      const residues = ctx.seleResidues || model.get("selected_residues") || [];
+      const strictKeys = new Set();
+      const looseKeys = new Set();
+      for (const r of residues) {
+        const tail = `${r.chain ?? ""}:${r.resi}${r.icode ?? ""}`;
+        if (r.model_id == null || r.model_id === "") looseKeys.add(tail);
+        else strictKeys.add(`${r.model_id}:${tail}`);
+      }
+      const out = new Set();
+      for (const atom of ctx.allAtoms) {
+        const meta = ctx.atomMeta.get(atom);
+        const tail = `${atom.chain ?? ""}:${atom.resi ?? 0}${atom.icode ?? ""}`;
+        if (looseKeys.has(tail) || strictKeys.has(`${meta.modelId}:${tail}`)) out.add(atom);
+      }
+      return out;
+    }
     if (op === "raw_3dmol") {
       const resolved = resolveSelection(ast.spec, ctx);
       const out = new Set();
@@ -1274,6 +1293,69 @@ function render({ model, el }) {
     return changed;
   }
 
+  // Apply queued PyMOL-selection (de)select requests from Python
+  // (`select_residues`, `deselect_residues`, `set_selected_residues`).
+  function processSelectionRequests() {
+    if (!viewer || disposed) return false;
+    const applied = Number(model.get("_selection_requests_applied") || 0);
+    const pending = (model.get("_selection_requests") || [])
+      .filter((r) => Number(r.id) > applied)
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    if (pending.length === 0) return false;
+
+    let current = [...(model.get("selected_residues") || [])];
+    for (const req of pending) {
+      const ctx = getAllLoadedAtomsInfo();
+      ctx.seleResidues = current;
+      const resolved = resolveSelection(req.selection || {}, ctx);
+      const matched = new Map(); // residue key -> payload
+      for (const [modelId, entry] of loadedModels.entries()) {
+        for (const atom of entry.glModel.selectedAtoms(resolved)) {
+          const chain = atom.chain != null ? String(atom.chain) : "";
+          const resi = atom.resi != null ? atom.resi : 0;
+          const icode = atom.icode != null ? String(atom.icode) : "";
+          const key = makeResidueKey(modelId, chain, resi, icode);
+          if (matched.has(key)) continue;
+          matched.set(key, {
+            model_id: modelId,
+            model: entry.numericId,
+            chain,
+            resi,
+            resn: atom.resn != null ? String(atom.resn) : "",
+            icode,
+            key,
+          });
+        }
+      }
+
+      if (req.action === "set") {
+        current = [...matched.values()];
+      } else if (req.action === "add") {
+        const existing = new Set(current.map((r) => r.key));
+        for (const [key, res] of matched) {
+          if (!existing.has(key)) current.push(res);
+        }
+      } else if (req.action === "remove") {
+        // Entries selected from Python without a model id match on chain/resi/icode
+        const loose = new Set(
+          [...matched.values()].map((r) => `${r.chain}:${r.resi}${r.icode}`)
+        );
+        current = current.filter((r) => {
+          if (matched.has(r.key)) return false;
+          if (r.model_id == null || r.model_id === "") {
+            return !loose.has(`${r.chain ?? ""}:${r.resi}${r.icode ?? ""}`);
+          }
+          return true;
+        });
+      }
+    }
+
+    model.set("selected_residues", current);
+    model.set("_selection_requests_applied", Number(pending[pending.length - 1].id));
+    model.save_changes();
+    return true;
+  }
+
   function handleAtomClick(atom, _viewer, event, _container) {
     if (!atom || disposed) return;
 
@@ -1455,8 +1537,9 @@ function render({ model, el }) {
   function fullSync({ forceStyles = false } = {}) {
     if (!viewer || disposed) return;
     const mChanged = syncModels();
+    const selReqChanged = processSelectionRequests();
     const lblChanged = syncLabels();
-    let sChanged = applyStylesAndSelection(forceStyles || mChanged || lblChanged);
+    let sChanged = applyStylesAndSelection(forceStyles || mChanged || lblChanged || selReqChanged);
     const surfChanged = syncSurfaces();
     if (surfChanged) {
       sChanged = applyStylesAndSelection(false) || sChanged;
@@ -1554,6 +1637,12 @@ function render({ model, el }) {
     ["change:selected_residues", () => {
       if (applyStylesAndSelection() && viewer) viewer.render();
       updateStatusContent();
+    }],
+    ["change:_selection_requests", () => {
+      if (processSelectionRequests()) {
+        if (applyStylesAndSelection(true) && viewer) viewer.render();
+        updateStatusContent();
+      }
     }],
     ["change:selected_atoms", () => {
       if (applyStylesAndSelection() && viewer) viewer.render();

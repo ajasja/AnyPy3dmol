@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -140,6 +140,13 @@ class Viewer(anywidget.AnyWidget):
     _labels = traitlets.List(traitlets.Dict()).tag(sync=True)
     _shapes = traitlets.List(traitlets.Dict()).tag(sync=True)
 
+    # Queue of PyMOL-selection-based residue (de)selection requests. They are
+    # resolved against the loaded structures by the frontend (which owns the
+    # parsed atoms), applied to ``selected_residues``, and acknowledged via
+    # ``_selection_requests_applied`` (highest applied request id).
+    _selection_requests = traitlets.List(traitlets.Dict()).tag(sync=True)
+    _selection_requests_applied = traitlets.Int(0).tag(sync=True)
+
     @traitlets.default("selection_style")
     def _default_selection_style(self) -> dict[str, Any]:
         return {
@@ -173,6 +180,7 @@ class Viewer(anywidget.AnyWidget):
             "rep": 0,
             "label": 0,
             "shape": 0,
+            "selreq": 0,
         }
         self._atom_click_callbacks: list[Callable[[AtomInfo], None]] = []
         self._residue_click_callbacks: list[Callable[[ResidueInfo], None]] = []
@@ -212,6 +220,7 @@ class Viewer(anywidget.AnyWidget):
         super().__init__(**init_kwargs)
         self.on_msg(self._handle_frontend_message)
         self.observe(self._notify_selection_change, names=["selected_residues"])
+        self.observe(self._prune_selection_requests, names=["_selection_requests_applied"])
 
     # ------------------------------------------------------------------
     # Internal ID & lookup helpers
@@ -262,8 +271,13 @@ class Viewer(anywidget.AnyWidget):
         selection: Any = None,
         *,
         model: str | int | ModelHandle | None = None,
+        live_sele: bool = False,
     ) -> dict[str, Any]:
-        """Normalize a selection (including PyMOL strings) and snapshot-resolve named references."""
+        """Normalize a selection (including PyMOL strings) and snapshot-resolve named references.
+
+        With ``live_sele=True`` the built-in ``sele`` is left for the frontend to
+        evaluate against the residue selection current at evaluation time.
+        """
         raw = normalize_selection(selection, model=model)
         return resolve_selection_spec(
             raw,
@@ -271,6 +285,7 @@ class Viewer(anywidget.AnyWidget):
             model_name_to_id=self._model_name_map(),
             selected_residues=self.selected_residues,
             strict=True,
+            live_sele=live_sele,
         )
 
     # ------------------------------------------------------------------
@@ -1150,53 +1165,83 @@ class Viewer(anywidget.AnyWidget):
         self.selected_residues = new_list
         return True
 
+    def _queue_selection_request(
+        self,
+        action: str,
+        selection: str,
+        model: str | int | ModelHandle | None,
+    ) -> None:
+        if not isinstance(selection, str):
+            raise TypeError(
+                f"Expected a PyMOL selection string, got {type(selection).__name__!r}."
+            )
+        # `sele` is evaluated by the frontend when the request is applied, so it
+        # reflects earlier requests that were still pending when this one was queued.
+        resolved = self._normalize_selection(selection, model=model, live_sele=True)
+        # Ids must stay above whatever the frontend has already acknowledged.
+        req_id = max(self._id_counters["selreq"], self._selection_requests_applied) + 1
+        self._id_counters["selreq"] = req_id
+        request = {"id": req_id, "action": action, "selection": resolved}
+        # A "set" request supersedes every pending request queued before it.
+        pending = [] if action == "set" else list(self._selection_requests)
+        self._selection_requests = [*pending, request]
+
+    def _prune_selection_requests(self, change: Any) -> None:
+        applied = int(change["new"])
+        remaining = [r for r in self._selection_requests if int(r.get("id", 0)) > applied]
+        if len(remaining) != len(self._selection_requests):
+            self._selection_requests = remaining
+
+    def select_residues(
+        self,
+        selection: str,
+        *,
+        model: str | int | ModelHandle | None = None,
+    ) -> None:
+        """Add every residue matching a PyMOL selection string to :attr:`selected_residues`.
+
+        Any residue with at least one atom matching ``selection`` is selected
+        (e.g. ``"chain A and resi 10-20"``, ``"resn CYS+HIS"``, ``"%pocket"``).
+
+        The selection is evaluated by the viewer frontend against the loaded
+        structures, so :attr:`selected_residues` (and the ``on_selection_change``
+        callbacks) update asynchronously once the viewer is displayed. Requests
+        made before the viewer is displayed are applied when it first renders.
+        """
+        self._queue_selection_request("add", selection, model)
+
+    def deselect_residues(
+        self,
+        selection: str,
+        *,
+        model: str | int | ModelHandle | None = None,
+    ) -> None:
+        """Remove every residue matching a PyMOL selection string from :attr:`selected_residues`.
+
+        Updates asynchronously; see :meth:`select_residues`.
+        """
+        self._queue_selection_request("remove", selection, model)
+
     def set_selected_residues(
         self,
-        residues: Iterable[ResidueInfo | tuple[str, int | str] | Mapping[str, Any]],
-    ) -> list[ResidueInfo]:
-        """Replace the current residue selection with ``residues`` (synced to the viewer)."""
-        entries: list[dict[str, Any]] = []
-        seen: set[str] = set()
-        for item in residues:
-            if isinstance(item, ResidueInfo):
-                info = item
-                if info.model_id is None and len(self._models) == 1:
-                    info = ResidueInfo(
-                        chain=info.chain,
-                        resi=info.resi,
-                        resn=info.resn,
-                        model_id=self._models[0]["id"],
-                        model=info.model,
-                        icode=info.icode,
-                    )
-            elif (
-                isinstance(item, tuple)
-                and len(item) == 2
-                and isinstance(item[0], str)
-            ):
-                info = ResidueInfo(
-                    chain=item[0],
-                    resi=item[1],
-                    model_id=self._resolve_default_model_id(None),
-                )
-            elif isinstance(item, Mapping):
-                raw = dict(item)
-                if raw.get("model_id") is None and len(self._models) == 1:
-                    raw["model_id"] = self._models[0]["id"]
-                info = ResidueInfo.from_dict(raw)
-            else:
-                raise TypeError(f"Unsupported residue specification: {item!r}")
+        selection: str,
+        *,
+        model: str | int | ModelHandle | None = None,
+    ) -> None:
+        """Replace the current residue selection with the residues matching a PyMOL selection string.
 
-            d = info.to_dict()
-            if d["key"] not in seen:
-                seen.add(d["key"])
-                entries.append(d)
-
-        self.selected_residues = entries
-        return [ResidueInfo.from_dict(e) for e in entries]
+        Updates asynchronously; see :meth:`select_residues`.
+        """
+        self._queue_selection_request("set", selection, model)
 
     def clear_selection(self) -> None:
-        """Clear all selected residues and atoms (synced to the viewer)."""
+        """Clear all selected residues and atoms (synced to the viewer).
+
+        Also discards pending :meth:`select_residues` / :meth:`deselect_residues`
+        requests that the viewer has not applied yet.
+        """
+        if self._selection_requests:
+            self._selection_requests = []
         if self.selected_residues:
             self.selected_residues = []
         if self.selected_atoms:

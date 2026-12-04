@@ -86,6 +86,7 @@ def resolve_selection_spec(
     model_name_to_id: Mapping[str, str] | None = None,
     selected_residues: Sequence[Mapping[str, Any]] | None = None,
     strict: bool = True,
+    live_sele: bool = False,
 ) -> dict[str, Any]:
     """Recursively resolve any ``__pymol__`` AST nodes inside a normalized selection dict."""
     out: dict[str, Any] = {}
@@ -97,6 +98,7 @@ def resolve_selection_spec(
                 model_name_to_id=model_name_to_id,
                 selected_residues=selected_residues,
                 strict=strict,
+                live_sele=live_sele,
             )
         elif key in {"or", "and"} and isinstance(val, list):
             out[key] = [
@@ -106,6 +108,7 @@ def resolve_selection_spec(
                     model_name_to_id=model_name_to_id,
                     selected_residues=selected_residues,
                     strict=strict,
+                    live_sele=live_sele,
                 )
                 if isinstance(item, Mapping)
                 else item
@@ -118,6 +121,7 @@ def resolve_selection_spec(
                 model_name_to_id=model_name_to_id,
                 selected_residues=selected_residues,
                 strict=strict,
+                live_sele=live_sele,
             )
         elif key == "within" and isinstance(val, Mapping):
             w_copy = dict(val)
@@ -128,6 +132,7 @@ def resolve_selection_spec(
                     model_name_to_id=model_name_to_id,
                     selected_residues=selected_residues,
                     strict=strict,
+                    live_sele=live_sele,
                 )
             out[key] = w_copy
         else:

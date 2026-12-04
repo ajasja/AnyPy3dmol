@@ -93,6 +93,27 @@ def _(viewer_ui):
 
 
 @app.cell
+def _(mo):
+    # Select / deselect residues from Python with PyMOL selection strings
+    sele_text = mo.ui.text(value="chain I", label="PyMOL selection", full_width=True)
+    select_btn = mo.ui.run_button(label="Select")
+    deselect_btn = mo.ui.run_button(label="Deselect")
+    mo.hstack([sele_text, select_btn, deselect_btn], gap=1, align="end")
+    return deselect_btn, sele_text, select_btn
+
+
+@app.cell
+def _(deselect_btn, mo, sele_text, select_btn, viewer):
+    try:
+        if select_btn.value:
+            viewer.select_residues(sele_text.value)
+        elif deselect_btn.value:
+            viewer.deselect_residues(sele_text.value)
+    except ValueError as err:
+        mo.output.replace(mo.md(f"**Invalid selection:** `{err}`"))
+
+
+@app.cell
 def _(mo, viewer, viewer_ui):
     # Reactive readout updated whenever the user clicks residues in the 3D canvas
     _ = viewer_ui.value  # subscribe cell to widget trait updates
